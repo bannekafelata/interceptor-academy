@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>INTERCEPTOR ACADEMY</title>
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Interceptor">
+    <link rel="apple-touch-icon" href="https://via.placeholder.com/192/000000/00f3ff?text=IA">
+
+    <style>
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-green: #00ff66;
+            --neon-red: #ff003c;
+            --hud-bg: rgba(0, 20, 40, 0.8);
+        }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background-color: #000; overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+            touch-action: none; /* Empêche le scroll sur iPad */
+            user-select: none;
+        }
+        #game-container {
+            position: relative; width: 100%; height: 100%;
+        }
+        canvas {
+            display: block; width: 100%; height: 100%;
+        }
+        
+        /* Interfaces HTML superposées */
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: rgba(0,0,0,0.8); color: white; text-align: center;
+            z-index: 100; transition: opacity 0.3s;
+        }
+        .hidden { display: none !important; }
+        
+        h1 { font-size: 4rem; color: var(--neon-blue); text-shadow: 0 0 20px var(--neon-blue); margin-bottom: 10px; }
+        p.subtitle { font-size: 1.5rem; margin-bottom: 40px; color: #ccc; }
+        
+        button.action-btn {
+            background: transparent; border: 3px solid var(--neon-blue); color: var(--neon-blue);
+            font-size: 2rem; padding: 15px 40px; border-radius: 10px; cursor: pointer;
+            text-transform: uppercase; font-weight: bold; font-family: inherit;
+            box-shadow: 0 0 15px inset rgba(0, 243, 255, 0.3);
+            transition: all 0.2s;
+        }
+        button.action-btn:active { background: var(--neon-blue); color: #000; }
+
+        /* HUD Cockpit */
+        #hud {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 40%;
+            background: linear-gradient(to top, rgba(0,10,20,1) 60%, rgba(0,10,20,0) 100%);
+            display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+            z-index: 50; padding-bottom: 20px; pointer-events: none;
+        }
+        
+        /* Panneau de question */
+        #question-panel {
+            background: var(--hud-bg); border: 2px solid var(--neon-green);
+            border-radius: 15px; padding: 15px 30px; margin-bottom: 20px;
+            box-shadow: 0 0 20px rgba(0, 255, 102, 0.3); text-align: center;
+            pointer-events: auto; width: 80%; max-width: 600px;
+        }
+        #question-text { font-size: 1.8rem; color: var(--neon-green); font-weight: bold; margin: 0 0 15px 0; }
+        
+        /* Boutons de réponse (Optimisés iPad) */
+        #answers-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 15px; width: 100%;
+        }
+        .answer-btn {
+            background: rgba(0, 50, 100, 0.6); border: 2px solid #0088ff;
+            color: white; font-size: 1.6rem; padding: 20px; border-radius: 10px;
+            cursor: pointer; font-family: inherit; font-weight: bold;
+        }
+        .answer-btn:active { background: #0088ff; }
+
+        /* Infos HUD (Haut) */
+        #top-hud {
+            position: absolute; top: 20px; left: 20px; right: 20px;
+            display: flex; justify-content: space-between; z-index: 50; pointer-events: none;
+        }
+        .hud-box {
+            background: rgba(0,0,0,0.6); border: 1px solid var(--neon-blue); padding: 15px;
+            border-radius: 8px; color: var(--neon-blue); font-size: 1.2rem;
+            min-width: 150px; text-align: center; font-weight: bold;
+        }
+        .hud-red { border-color: var(--neon-red); color: var(--neon-red); }
+
+        /* Timer Bar */
+        #timer-container {
+            position: absolute; top: 100px; left: 50%; transform: translateX(-50%);
+            width: 400px; height: 15px; border: 2px solid white; border-radius: 10px; z-index: 50;
+        }
+        #timer-bar {
+            width: 100%; height: 100%; background: var(--neon-green); border-radius: 8px;
+            transition: width 0.1s linear, background-color 0.3s;
+        }
+
+        /* Flash de feedback */
+        #flash {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 90; opacity: 0; transition: opacity 0.2s;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="top-hud" class="hidden">
+        <div class="hud-box">
+            MISSION: <span id="ui-mission">1</span>/30<br>
+            <span id="ui-plane" style="font-size: 0.9em; color:#aaa;">Avion d'entraînement</span>
+        </div>
+        <div class="hud-box hud-red">
+            CIBLE: <span id="ui-distance">500</span> km
+        </div>
+    </div>
+
+    <div id="timer-container" class="hidden">
+        <div id="timer-bar"></div>
+    </div>
+
+    <div id="hud" class="hidden">
+        <div id="question-panel">
+            <p id="question-text">Vitesse = Distance / Temps</p>
+            <div id="answers-grid">
+                <button class="answer-btn" onclick="checkAnswer(0)" id="btn-0">A</button>
+                <button class="answer-btn" onclick="checkAnswer(1)" id="btn-1">B</button>
+                <button class="answer-btn" onclick="checkAnswer(2)" id="btn-2">C</button>
+                <button class="answer-btn" onclick="checkAnswer(3)" id="btn-3">D</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="flash"></div>
+
+    <div id="title-screen" class="overlay">
+        <h1>INTERCEPTOR ACADEMY</h1>
+        <p class="subtitle">Mathématiques Tactiques d'Interception</p>
+        <button class="action-btn" onclick="startGame()">Démarrer</button>
+    </div>
+
+    <div id="mission-screen" class="overlay hidden">
+        <h1 style="color: var(--neon-green);">CIBLE INTERCEPTÉE</h1>
+        <p class="subtitle" id="mission-stats">Mission accomplie.</p>
+        <button class="action-btn" onclick="nextMission()">Mission Suivante</button>
+    </div>
+
+    <div id="gameover-screen" class="overlay hidden">
+        <h1 style="color: var(--neon-red);">CIBLE PERDUE</h1>
+        <p class="subtitle">La distance est devenue trop grande.</p>
+        <button class="action-btn" onclick="resetGame()">Recommencer</button>
+    </div>
+
+    <div id="victory-screen" class="overlay hidden">
+        <h1>FÉLICITATIONS !</h1>
+        <p class="subtitle">Vous êtes le meilleur pilote de l'Académie.</p>
+        <button class="action-btn" onclick="resetGame()">Rejouer</button>
+    </div>
+</div>
+
+<script>
+    // --- Configuration du Canvas ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- Audio System (Web Audio API) ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playBeep(freq, type, duration, vol) {
+        if(audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + duration);
+    }
+    function soundCorrect() { playBeep(800, 'sine', 0.3, 0.5); setTimeout(()=>playBeep(1200, 'sine', 0.5, 0.5), 100); }
+    function soundWrong() { playBeep(150, 'sawtooth', 0.5, 0.5); }
+    function soundExplosion() { playBeep(100, 'square', 1.0, 1.0); }
+
+    // --- Données du Jeu ---
+    let gameState = 'TITLE'; // TITLE, PLAYING, MISSION, GAMEOVER, VICTORY
+    let mission = 1;
+    let distance = 500; // Objectif: atteindre 0
+    let maxTime = 10;
+    let timeLeft = maxTime;
+    let currentAnswer = -1;
+    let lastTime = 0;
+    
+    // Animation clouds (Parallax)
+    let clouds = [];
+    for(let i=0; i<30; i++) {
+        clouds.push({
+            x: Math.random() * 2 - 1, 
+            y: Math.random() * 2 - 1, 
+            z: Math.random() * 2 // Profondeur
+        });
+    }
+
+    const planes = [
+        { level: 1, name: "Avion d'entraînement", color: "#888" },
+        { level: 6, name: "Intercepteur", color: "#0088ff" },
+        { level: 11, name: "Supersonique", color: "#ff003c" },
+        { level: 16, name: "Prototype Futuriste", color: "#9d00ff" },
+        { level: 21, name: "Chasseur d'élite", color: "#ffd700" }
+    ];
+
+    function getPlayerPlane() {
+        let p = planes[0];
+        for(let i=0; i<planes.length; i++) { if(mission >= planes[i].level) p = planes[i]; }
+        return p;
+    }
+
+    // --- Générateur de Questions ---
+    function generateMath() {
+        const type = Math.floor(Math.random() * 4);
+        let q = "", ans = 0, unit = "";
+        
+        if (type === 0) {
+            let t = Math.floor(Math.random() * 5) + 1;
+            let v = (Math.floor(Math.random() * 8) + 2) * 100;
+            let d = v * t;
+            q = `Distance : ${d}km | Temps : ${t}h. Vitesse ?`;
+            ans = v; unit = " km/h";
+        } else if (type === 1) {
+            let t = Math.floor(Math.random() * 5) + 1;
+            let v = (Math.floor(Math.random() * 8) + 2) * 100;
+            ans = v * t;
+            q = `Vitesse : ${v}km/h | Temps : ${t}h. Distance ?`;
+            unit = " km";
+        } else if (type === 2) {
+            let t = Math.floor(Math.random() * 4) + 2;
+            let v = (Math.floor(Math.random() * 8) + 2) * 100;
+            let d = v * t;
+            q = `Distance : ${d}km | Vitesse : ${v}km/h. Temps ?`;
+            ans = t; unit = " h";
+        } else {
+            let b = Math.floor(Math.random() * 8) + 2;
+            let ans_val = Math.floor(Math.random() * 12) + 2;
+            let a = b * ans_val;
+            q = `Division : ${a} ÷ ${b} = ?`;
+            ans = ans_val; unit = "";
+        }
+
+        let choices = [ans];
+        while(choices.length < 4) {
+            let offset = (Math.floor(Math.random() * 5) + 1) * (type === 3 || type === 2 ? 1 : 100);
+            let wrong = ans + (Math.random() > 0.5 ? offset : -offset);
+            if(wrong > 0 && !choices.includes(wrong)) choices.push(wrong);
+        }
+        choices.sort(() => Math.random() - 0.5);
+
+        document.getElementById('question-text').innerText = q;
+        for(let i=0; i<4; i++) {
+            document.getElementById(`btn-${i}`).innerText = choices[i] + unit;
+            if(choices[i] === ans) currentAnswer = i;
+        }
+        timeLeft = maxTime;
+    }
+
+    // --- Logique du jeu ---
+    function triggerFlash(color) {
+        const f = document.getElementById('flash');
+        f.style.backgroundColor = color;
+        f.style.opacity = '0.6';
+        setTimeout(() => f.style.opacity = '0', 200);
+    }
+
+    window.checkAnswer = function(index) {
+        if(gameState !== 'PLAYING') return;
+        
+        if(index === currentAnswer) {
+            distance -= 150; 
+            triggerFlash('var(--neon-green)');
+            soundCorrect();
+        } else {
+            distance += 100; 
+            triggerFlash('var(--neon-red)');
+            soundWrong();
+        }
+        
+        updateUI();
+
+        if(distance <= 0) {
+            distance = 0;
+            endMission(true);
+        } else if(distance >= 1000) {
+            endMission(false);
+        } else {
+            generateMath();
+        }
+    }
+
+    function updateUI() {
+        document.getElementById('ui-mission').innerText = mission;
+        document.getElementById('ui-plane').innerText = getPlayerPlane().name;
+        document.getElementById('ui-distance').innerText = distance;
+    }
+
+    function startGame() {
+        audioCtx.resume();
+        document.getElementById('title-screen').classList.add('hidden');
+        document.getElementById('top-hud').classList.remove('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('timer-container').classList.remove('hidden');
+        
+        mission = 1;
+        startLevel();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function startLevel() {
+        distance = 500;
+        gameState = 'PLAYING';
+        updateUI();
+        generateMath();
+    }
+
+    function nextMission() {
+        document.getElementById('mission-screen').classList.add('hidden');
+        mission++;
+        if(mission > 30) {
+            gameState = 'VICTORY';
+            hideHUD();
+            document.getElementById('victory-screen').classList.remove('hidden');
+        } else {
+            startLevel();
+        }
+    }
+
+    function resetGame() {
+        document.getElementById('gameover-screen').classList.add('hidden');
+        document.getElementById('victory-screen').classList.add('hidden');
+        mission = 1;
+        startLevel();
+    }
+
+    function endMission(win) {
+        gameState = win ? 'MISSION' : 'GAMEOVER';
+        if(win) soundExplosion();
+        
+        document.getElementById('top-hud').classList.add('hidden');
+        document.getElementById('hud').classList.add('hidden');
+        document.getElementById('timer-container').classList.add('hidden');
+
+        if(win) {
+            document.getElementById('mission-screen').classList.remove('hidden');
+            let unlockText = (mission % 5 === 0 && mission < 30) ? "\nNouvel avion débloqué !" : "";
+            document.getElementById('mission-stats').innerText = `Ennemi abattu !${unlockText}`;
+        } else {
+            document.getElementById('gameover-screen').classList.remove('hidden');
+        }
+    }
+
+    function hideHUD() {
+        document.getElementById('top-hud').classList.add('hidden');
+        document.getElementById('hud').classList.add('hidden');
+        document.getElementById('timer-container').classList.add('hidden');
+    }
+
+    // --- Rendu Graphique (Canvas 3D effect) ---
+    function drawScene(dt) {
+        let gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        gradient.addColorStop(0, "#000B18");
+        gradient.addColorStop(1, "#002B5E");
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        let cx = canvas.width / 2;
+        let cy = canvas.height / 2;
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+        clouds.forEach(c => {
+            c.z -= dt * (gameState === 'PLAYING' ? 2 : 0.5);
+            if(c.z <= 0) { c.z = 2; c.x = Math.random() * 2 - 1; c.y = Math.random() * 2 - 1; }
+            
+            let scale = 1 / c.z;
+            let px = cx + c.x * cx * scale;
+            let py = cy + c.y * cy * scale;
+            
+            ctx.beginPath();
+            ctx.arc(px, py, 3 * scale, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        if(gameState === 'PLAYING') {
+            let enemyScale = Math.max(0.1, (1000 - distance) / 500);
+            ctx.save();
+            ctx.translate(cx, cy - 50);
+            ctx.scale(enemyScale, enemyScale);
+            
+            ctx.fillStyle = "#ff003c";
+            ctx.beginPath();
+            ctx.moveTo(0, -30); ctx.lineTo(40, 20); ctx.lineTo(10, 20);
+            ctx.lineTo(10, 40); ctx.lineTo(-10, 40); ctx.lineTo(-10, 20);
+            ctx.lineTo(-40, 20); ctx.closePath();
+            ctx.fill();
+            
+            ctx.fillStyle = "#ffaa00";
+            ctx.beginPath();
+            ctx.arc(0, 42, 5 + Math.random()*3, 0, Math.PI*2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        if(gameState === 'PLAYING') {
+            ctx.strokeStyle = "rgba(0, 243, 255, 0.4)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(cx, cy - 50, 150, 0, Math.PI*2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(cx - 170, cy - 50); ctx.lineTo(cx + 170, cy - 50);
+            ctx.moveTo(cx, cy - 220); ctx.lineTo(cx, cy + 120);
+            ctx.stroke();
+        }
+    }
+
+    function gameLoop(timestamp) {
+        if(!lastTime) lastTime = timestamp;
+        let dt = (timestamp - lastTime) / 1000;
+        lastTime = timestamp;
+
+        drawScene(dt);
+
+        if(gameState === 'PLAYING') {
+            timeLeft -= dt;
+            const bar = document.getElementById('timer-bar');
+            let pct = (timeLeft / maxTime) * 100;
+            bar.style.width = pct + '%';
+            if(pct < 30) bar.style.backgroundColor = 'var(--neon-red)';
+            else bar.style.backgroundColor = 'var(--neon-green)';
+
+            if(timeLeft <= 0) checkAnswer(-1);
+        }
+
+        requestAnimationFrame(gameLoop);
+    }
+    
+    drawScene(0.016);
+</script>
+
+</body>
+</html>
